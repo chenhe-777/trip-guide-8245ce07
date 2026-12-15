@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#164f44">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; frame-src 'self' about:; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>同行手册</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ed;color:#163c35;font:16px/1.65 "Microsoft YaHei","PingFang SC",sans-serif}main{display:grid;min-height:100vh;min-height:100dvh;place-items:center;padding:24px}article{width:min(100%,400px)}b{display:block;letter-spacing:.14em;color:#80603a;font-size:14px;margin-top:19px}h1{font:700 28px/1.4 "Songti SC","SimSun",serif;margin:8px 0 14px}p{color:#4f655f;margin:0}iframe{width:100%;height:100vh;height:100dvh;display:block;border:0}button{border:0;background:#164f44;color:#fffef7;padding:11px 19px;border-radius:5px;font:inherit;margin-top:20px;cursor:pointer}
+</style></head>
+<body>
+<main><article aria-live="polite">
+<svg width="75" height="60" viewBox="0 0 50 40" aria-hidden="true"><path d="M1 34L16 14 22 23 34 5 49 34Z" fill="#25695b"/><circle fill="#d66c36" cx="12" cy="8" r="6"/><path d="M15 34L34 5 29 21 38 20 24 34" fill="#b8d6bc"/></svg>
+<b>同行手册</b><h1 id="title">请使用完整分享链接</h1>
+<p id="note">请打开朋友发来的完整链接，或扫描同行人分享的二维码。只有本站地址无法查看行程。</p>
+<noscript>请使用支持 JavaScript 的浏览器打开。</noscript>
+<button type="button" hidden onclick="location.reload()">重新加载</button>
+</article></main>
+<script>
+'use strict';
+const show=(title,note,retry=false)=>{
+  document.querySelector('#title').textContent=title;
+  document.querySelector('#note').textContent=note;
+  document.querySelector('button').hidden=!retry;
+};
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const bytes=v=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0));
+const pack=v=>btoa(Array.from(v,c=>String.fromCharCode(c)).join(''));
+addEventListener('hashchange',()=>location.reload());
+async function start(){
+  const keyText=new URLSearchParams(location.hash.substring(1)).get('k');
+  if(!keyText)return;
+  if(!/^[A-Za-z0-9_-]{43}$/.test(keyText)){
+    show('分享链接不完整','请重新复制包含 #k= 后面所有字符的完整链接，或扫描原二维码。');return
+  }
+  if(!window.crypto || !crypto.subtle){
+    show('请用系统浏览器打开','请复制完整链接到新版 Safari、Edge 或 Chrome，使用 HTTPS 打开。');return
+  }
+  show('正在打开行程','正在此设备上解密。');
+  const cryptoKey=await crypto.subtle.importKey('raw',bytes(keyText),'AES-GCM',false,['encrypt','decrypt']);
+  const aes=(iv,purpose)=>({name:'AES-GCM',iv,additionalData:enc.encode(purpose)});
+  const unlock=(data,purpose)=>crypto.subtle.decrypt(aes(data.slice(0,12),purpose),cryptoKey,data.slice(12));
+  let payload;
+  try{
+    const res=await fetch('./guide.bin',{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!res.ok)throw Error();
+    payload=new Uint8Array(await res.arrayBuffer());
+  }catch{
+    show('暂时无法加载','请检查网络连接后重新加载。',true);return
+  }
+  let content;
+  try{content=dec.decode(await unlock(payload,'itinerary-v1'))}
+  catch{show('链接无效或已更新','无法使用此链接解密。请检查链接是否完整，或向分享人索取最新二维码。');return}
+  const localName=location.pathname+'preferences-v1';
+  window.initialPrefs=null;
+  try{
+    const saved=localStorage.getItem(localName);
+    if(saved)window.initialPrefs=JSON.parse(dec.decode(await unlock(bytes(saved),'choices-v1')));
+  }catch{}
+  let seq=0;
+  window.savePrefs=async value=>{
+    const id=++seq,iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=new Uint8Array(await crypto.subtle.encrypt(aes(iv,'choices-v1'),cryptoKey,enc.encode(value)));
+    if(seq===id)localStorage.setItem(localName,pack(new Uint8Array([...iv,...data])));
+  };
+  const frame=document.createElement('iframe');
+  frame.setAttribute('allow','clipboard-write');
+  frame.setAttribute('referrerpolicy','no-referrer');
+  frame.setAttribute('title','同行手册');
+  frame.srcdoc=content;
+  frame.addEventListener('load',()=>{document.title=frame.contentDocument.title||'同行手册'});
+  document.body.replaceChildren(frame);
+}
+start().catch(()=>show('无法打开手册','复制完整链接到系统浏览器后重新打开。',true));
+</script>
+</body>
+</html>
